@@ -137,8 +137,12 @@
     border-bottom-left-radius: 9px;
     border-bottom-right-radius: 9px;
   }
-  .element.note .element-body { font-size: 14px; }
+  .element.note .element-body { font-size: 16px; }
   .element.fixed-height .element-body { min-height: 0; }
+  .element-body img.card-image {
+    display: block; max-width: 100%; height: auto;
+    margin: 8px 0; border-radius: 6px;
+  }
 
   .element-resize { position: absolute; z-index: 5; touch-action: none; }
   .element-resize.e {
@@ -821,7 +825,11 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (err) {
-      toast('Falha ao salvar: ' + err.message);
+      if (err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014)) {
+        toast('Limite de armazenamento atingido. Remova imagens grandes.');
+      } else {
+        toast('Falha ao salvar: ' + err.message);
+      }
     }
   }
 
@@ -1703,8 +1711,25 @@
     ctx.save();
     roundRectPath(ctx, x, y, w, h, radius);
     ctx.clip();
+    drawExportImages(ctx, rec.body);
     drawExportRichText(ctx, rec.body);
     ctx.restore();
+  }
+
+  function drawExportImages(ctx, body) {
+    var zoom = state.view.zoom || 1;
+    var imgs = body.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      if (!img.complete || !img.naturalWidth) continue;
+      var r = img.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      var wx = (r.left - state.view.x) / zoom;
+      var wy = (r.top - state.view.y) / zoom;
+      var ww = r.width / zoom;
+      var wh = r.height / zoom;
+      try { ctx.drawImage(img, wx, wy, ww, wh); } catch (e) {}
+    }
   }
 
   function drawExportRichText(ctx, body) {
@@ -1853,56 +1878,76 @@
     toast('JSON exportado');
   }
 
+  function whenImagesReady(callback) {
+    var imgs = document.querySelectorAll('.element-body img');
+    var pending = [];
+    for (var i = 0; i < imgs.length; i++) {
+      (function (img) {
+        if (img.complete) return;
+        pending.push(new Promise(function (resolve) {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+        }));
+      })(imgs[i]);
+    }
+    if (!pending.length) { callback(); return; }
+    Promise.all(pending).then(callback);
+  }
+
   function exportPNG() {
     syncAllTexts(true);
     redrawConnections();
-    var canvas = renderMapToCanvas(2);
-    if (!canvas) { toast('Não foi possível gerar a imagem'); return; }
-    canvas.toBlob(function (blob) {
-      if (!blob) { toast('Falha ao gerar PNG'); return; }
-      downloadBlob(blob, 'mapa-mental-' + timestamp() + '.png');
-      toast('PNG exportado');
-    }, 'image/png');
+    whenImagesReady(function () {
+      var canvas = renderMapToCanvas(2);
+      if (!canvas) { toast('Não foi possível gerar a imagem'); return; }
+      canvas.toBlob(function (blob) {
+        if (!blob) { toast('Falha ao gerar PNG'); return; }
+        downloadBlob(blob, 'mapa-mental-' + timestamp() + '.png');
+        toast('PNG exportado');
+      }, 'image/png');
+    });
   }
 
   function exportPDF() {
     syncAllTexts(true);
     redrawConnections();
-    var canvas = renderMapToCanvas(2);
-    if (!canvas) { toast('Não foi possível gerar o PDF'); return; }
-    var dataUrl = canvas.toDataURL('image/png');
+    whenImagesReady(function () {
+      var canvas = renderMapToCanvas(2);
+      if (!canvas) { toast('Não foi possível gerar o PDF'); return; }
+      var dataUrl = canvas.toDataURL('image/png');
 
-    var availW = 277;
-    var availH = 190;
-    var dispW = availW;
-    var dispH = dispW * canvas.height / canvas.width;
-    if (dispH > availH) {
-      dispH = availH;
-      dispW = dispH * canvas.width / canvas.height;
-    }
+      var availW = 277;
+      var availH = 190;
+      var dispW = availW;
+      var dispH = dispW * canvas.height / canvas.width;
+      if (dispH > availH) {
+        dispH = availH;
+        dispW = dispH * canvas.width / canvas.height;
+      }
 
-    var win = window.open('', '_blank');
-    if (!win) { toast('Permita pop-ups para exportar PDF'); return; }
+      var win = window.open('', '_blank');
+      if (!win) { toast('Permita pop-ups para exportar PDF'); return; }
 
-    win.document.open();
-    win.document.write(
-      '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
-      '<title>Mapa Mental Bíblico</title><style>' +
-      '@page{size:A4 landscape;margin:10mm;}' +
-      'html,body{margin:0;padding:0;background:#fff;}' +
-      'img{display:block;width:' + dispW.toFixed(2) + 'mm;height:' + dispH.toFixed(2) + 'mm;}' +
-      '</style></head><body><img id="exportImg" alt="Mapa mental"></body></html>'
-    );
-    win.document.close();
+      win.document.open();
+      win.document.write(
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
+        '<title>Mapa Mental Bíblico</title><style>' +
+        '@page{size:A4 landscape;margin:10mm;}' +
+        'html,body{margin:0;padding:0;background:#fff;}' +
+        'img{display:block;width:' + dispW.toFixed(2) + 'mm;height:' + dispH.toFixed(2) + 'mm;}' +
+        '</style></head><body><img id="exportImg" alt="Mapa mental"></body></html>'
+      );
+      win.document.close();
 
-    var img = win.document.getElementById('exportImg');
-    img.onload = function () {
-      setTimeout(function () {
-        try { win.focus(); win.print(); } catch (err) {}
-      }, 150);
-    };
-    img.src = dataUrl;
-    toast('Escolha "Salvar como PDF" na janela de impressão');
+      var img = win.document.getElementById('exportImg');
+      img.onload = function () {
+        setTimeout(function () {
+          try { win.focus(); win.print(); } catch (err) {}
+        }, 150);
+      };
+      img.src = dataUrl;
+      toast('Escolha "Salvar como PDF" na janela de impressão');
+    });
   }
 
   function importJSONFile(file) {
@@ -1942,6 +1987,97 @@
     after.collapse(true);
     sel.removeAllRanges();
     sel.addRange(after);
+  }
+
+  function getClipboardImage(clip) {
+    if (!clip) return null;
+    if (clip.items) {
+      for (var i = 0; i < clip.items.length; i++) {
+        var item = clip.items[i];
+        if (item && item.kind === 'file' && /^image\//i.test(item.type || '')) {
+          var f = item.getAsFile ? item.getAsFile() : null;
+          if (f) return f;
+        }
+      }
+    }
+    if (clip.files) {
+      for (var j = 0; j < clip.files.length; j++) {
+        if (clip.files[j] && /^image\//i.test(clip.files[j].type || '')) return clip.files[j];
+      }
+    }
+    return null;
+  }
+
+  function imageFileToDataUrl(file, callback) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      URL.revokeObjectURL(url);
+      try {
+        var maxDim = 1600;
+        var w = img.naturalWidth || img.width || 0;
+        var h = img.naturalHeight || img.height || 0;
+        if (!w || !h) { callback(null); return; }
+        var scale = Math.min(1, maxDim / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) { callback(null); return; }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        var mime = /^image\/jpe?g$/i.test(file.type || '') ? 'image/jpeg' : 'image/png';
+        var dataUrl = canvas.toDataURL(mime, 0.85);
+        if (dataUrl.length > 1400000 && mime !== 'image/jpeg') {
+          var jpeg = canvas.toDataURL('image/jpeg', 0.72);
+          if (jpeg.length < dataUrl.length) dataUrl = jpeg;
+        }
+        callback(dataUrl);
+      } catch (e) {
+        callback(null);
+      }
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url);
+      callback(null);
+    };
+    img.src = url;
+  }
+
+  function insertImageIntoCard(rec, dataUrl) {
+    var img = document.createElement('img');
+    img.className = 'card-image';
+    img.alt = 'imagem';
+    img.src = dataUrl;
+
+    var inserted = false;
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount) {
+      var range = sel.getRangeAt(0);
+      if (rec.body.contains(range.startContainer) && rec.body.contains(range.endContainer)) {
+        range.deleteContents();
+        range.insertNode(img);
+        var after = document.createRange();
+        after.setStartAfter(img);
+        after.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(after);
+        inserted = true;
+      }
+    }
+    if (!inserted) rec.body.appendChild(img);
+    syncTextNow(rec);
+    toast('Imagem adicionada');
+  }
+
+  function processPastedImage(file, rec) {
+    imageFileToDataUrl(file, function (dataUrl) {
+      if (!dataUrl) { toast('Não foi possível processar a imagem'); return; }
+      insertImageIntoCard(rec, dataUrl);
+    });
   }
 
   function attachElementEvents(rec) {
@@ -2016,8 +2152,14 @@
     });
 
     body.addEventListener('paste', function (e) {
-      e.preventDefault();
       var clip = e.clipboardData || window.clipboardData;
+      var image = getClipboardImage(clip);
+      if (image) {
+        e.preventDefault();
+        processPastedImage(image, rec);
+        return;
+      }
+      e.preventDefault();
       var text = clip ? clip.getData('text/plain') : '';
       insertTextAtSelection(text);
       scheduleTextSync(rec);
