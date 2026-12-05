@@ -35,11 +35,11 @@
 
   .element {
     position: absolute; left: 0; top: 0;
+    display: flex; flex-direction: column;
     background: #ffffff;
     border: 1px solid #d9dde5;
     border-radius: 10px;
     box-shadow: 0 6px 18px rgba(20, 30, 50, .08);
-    overflow: hidden;
     transform-origin: 0 0;
   }
   .element.note { background: #fffbe6; border-color: #e6d98f; }
@@ -47,9 +47,12 @@
 
   .element-head {
     display: flex; align-items: center; gap: 7px;
+    flex: none;
     padding: 5px 8px;
     background: rgba(15, 25, 45, .035);
     border-bottom: 1px solid rgba(15, 25, 45, .07);
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
     cursor: move;
     user-select: none;
     touch-action: none;
@@ -121,6 +124,8 @@
   #formatBar .fmt-color:hover { transform: scale(1.15); }
 
   .element-body {
+    flex: 1 1 auto;
+    min-height: 1.6em;
     padding: 12px 14px;
     font-size: 16px; line-height: 1.5;
     white-space: pre-wrap;
@@ -128,9 +133,45 @@
     word-break: break-word;
     user-select: text;
     outline: none;
-    min-height: 1.6em;
+    overflow: auto;
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
   }
   .element.note .element-body { font-size: 14px; }
+  .element.fixed-height .element-body { min-height: 0; }
+
+  .element-resize { position: absolute; z-index: 5; touch-action: none; }
+  .element-resize.e {
+    top: 50%; right: -12px; width: 12px; height: 44px;
+    transform: translateY(-50%); cursor: ew-resize;
+  }
+  .element-resize.s {
+    left: 50%; bottom: -12px; width: 44px; height: 12px;
+    transform: translateX(-50%); cursor: ns-resize;
+  }
+  .element-resize.se {
+    right: -16px; bottom: -16px; width: 16px; height: 16px;
+    cursor: nwse-resize;
+  }
+  .element-resize::after {
+    content: ''; position: absolute; opacity: 0;
+    transition: opacity .12s ease; pointer-events: none;
+  }
+  .element-resize.e::after {
+    right: 5px; top: 50%; width: 2px; height: 18px;
+    transform: translateY(-50%); background: #9aa3b2; border-radius: 2px;
+  }
+  .element-resize.s::after {
+    bottom: 5px; left: 50%; width: 18px; height: 2px;
+    transform: translateX(-50%); background: #9aa3b2; border-radius: 2px;
+  }
+  .element-resize.se::after {
+    right: 4px; bottom: 4px; width: 8px; height: 8px;
+    border-right: 2px solid #9aa3b2; border-bottom: 2px solid #9aa3b2;
+    border-radius: 0 0 2px 0; opacity: .35;
+  }
+  .element:hover .element-resize::after,
+  .element.selected .element-resize::after { opacity: 1; }
 
   #toolbar {
     position: fixed; top: 14px; left: 14px; z-index: 100;
@@ -152,6 +193,11 @@
   #toolbar button.danger { color: #b42318; border-color: #f0c9c4; }
   #toolbar button.danger:hover { background: #fef3f2; }
   #toolbar .sep { width: 1px; height: 22px; background: #e1e4ea; margin: 0 2px; }
+  #toolbar button.toggle { padding: 7px 9px; }
+  #toolbar button.toggle.active {
+    background: #eef3ff; border-color: #c9d7ff; color: #315cd6;
+  }
+  #info[hidden], #connPanel[hidden] { display: none; }
 
   #branchBtn {
     position: fixed; z-index: 120;
@@ -346,6 +392,10 @@
     <button id="addText" type="button">+ Caixa de texto</button>
     <button id="addNote" type="button">+ Nota</button>
     <span class="sep"></span>
+    <button id="toggleInfo" type="button" class="toggle active" aria-pressed="true" title="Mostrar/ocultar dicas">Dicas</button>
+    <button id="toggleConn" type="button" class="toggle active" aria-pressed="true" title="Mostrar/ocultar painel de relações">Relações</button>
+    <button id="toggleLines" type="button" class="toggle active" aria-pressed="true" title="Mostrar/ocultar linhas de conexão">Linhas</button>
+    <span class="sep"></span>
     <button id="exportJson" type="button" title="Exportar os dados do mapa em JSON">JSON</button>
     <button id="exportPng" type="button" title="Exportar o mapa como imagem PNG">PNG</button>
     <button id="exportPdf" type="button" title="Exportar o mapa como PDF (paisagem)">PDF</button>
@@ -382,6 +432,7 @@
       <li>Use o <b>＋</b> no cabeçalho para ramificar a caixa inteira até onde quiser.</li>
       <li>Use o <b>→</b> no cabeçalho (ou <b>conectar</b> na seleção) e clique em uma palavra/card de destino para criar a linha.</li>
       <li>Arraste a <b>barra do bloco</b> para mover: a linha acompanha a palavra.</li>
+      <li>Arraste as alças na borda direita, inferior ou no canto para redimensionar.</li>
       <li>Use a roda para zoom e arraste o fundo para mover o quadro.</li>
       <li>Recarregue a página: a conexão é reconstruída pela âncora.</li>
       <li>Edite o texto: âncora deslocada é ajustada; ambígua vira <b>revisar</b>.</li>
@@ -449,6 +500,11 @@
   var branchBtn = document.getElementById('branchBtn');
   var connList = document.getElementById('connList');
   var toastEl = document.getElementById('toast');
+  var infoPanel = document.getElementById('info');
+  var connPanel = document.getElementById('connPanel');
+  var toggleInfo = document.getElementById('toggleInfo');
+  var toggleConn = document.getElementById('toggleConn');
+  var toggleLines = document.getElementById('toggleLines');
   var colorPopover = document.getElementById('colorPopover');
   var colorSwatches = document.getElementById('colorSwatches');
   var customColor = document.getElementById('customColor');
@@ -496,6 +552,8 @@
   var connectCursor = { x: 0, y: 0 };
   var isEditingText = false;
   var skipUnloadSave = false;
+  var linesHidden = false;
+  var UI_KEY = 'bm:ui:v1';
   var zTop = 1;
   var PALETTE = ['#ffffff', '#fffbe6', '#eef3ff', '#e8f7ec', '#f3e8ff', '#ffeef2', '#fff1e6', '#eef1f5'];
   var TEXT_COLORS = ['#1f2430', '#b42318', '#315cd6', '#1a7f43', '#b54708', '#7a3bb5'];
@@ -668,6 +726,12 @@
     connLayer.textContent = '';
     var selectedShown = false;
 
+    if (linesHidden) {
+      selectedConnectionId = null;
+      connDeleteBtn.hidden = true;
+      return;
+    }
+
     for (var i = 0; i < state.connections.length; i++) {
       var c = state.connections[i];
       var fromEl = getElement(c.from.elementId);
@@ -759,6 +823,46 @@
     } catch (err) {
       toast('Falha ao salvar: ' + err.message);
     }
+  }
+
+  function readUiPrefs() {
+    var prefs = { info: true, conn: true, lines: true };
+    try {
+      var raw = localStorage.getItem(UI_KEY);
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data && typeof data === 'object') {
+          if (typeof data.info === 'boolean') prefs.info = data.info;
+          if (typeof data.conn === 'boolean') prefs.conn = data.conn;
+          if (typeof data.lines === 'boolean') prefs.lines = data.lines;
+        }
+      }
+    } catch (e) {}
+    return prefs;
+  }
+
+  function writeUiPrefs(prefs) {
+    try { localStorage.setItem(UI_KEY, JSON.stringify(prefs)); } catch (e) {}
+  }
+
+  function applyUiPrefs(prefs) {
+    infoPanel.hidden = !prefs.info;
+    connPanel.hidden = !prefs.conn;
+    linesHidden = !prefs.lines;
+    toggleInfo.classList.toggle('active', prefs.info);
+    toggleConn.classList.toggle('active', prefs.conn);
+    toggleLines.classList.toggle('active', prefs.lines);
+    toggleInfo.setAttribute('aria-pressed', prefs.info ? 'true' : 'false');
+    toggleConn.setAttribute('aria-pressed', prefs.conn ? 'true' : 'false');
+    toggleLines.setAttribute('aria-pressed', prefs.lines ? 'true' : 'false');
+    redrawConnections();
+  }
+
+  function toggleUiPref(key) {
+    var prefs = readUiPrefs();
+    prefs[key] = !prefs[key];
+    writeUiPrefs(prefs);
+    applyUiPrefs(prefs);
   }
 
   function syncTextNow(rec) {
@@ -1596,7 +1700,11 @@
     ctx.lineTo(x + w, y + headH + 0.5);
     ctx.stroke();
 
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
     drawExportRichText(ctx, rec.body);
+    ctx.restore();
   }
 
   function drawExportRichText(ctx, body) {
@@ -1918,6 +2026,59 @@
     body.addEventListener('dragstart', function (e) { e.preventDefault(); });
   }
 
+  function attachResizeHandle(el, wrap, handle, dir) {
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      isEditingText = false;
+      var active = document.activeElement;
+      if (active && active.isContentEditable) active.blur();
+      window.getSelection().removeAllRanges();
+      selectElement(el.id);
+      hideBranchButton();
+      closeColorPicker();
+      closeDict();
+
+      var startX = e.clientX;
+      var startY = e.clientY;
+      var startW = el.w;
+      var startH = wrap.getBoundingClientRect().height / state.view.zoom;
+      var pid = e.pointerId;
+      try { handle.setPointerCapture(pid); } catch (_) {}
+
+      function onMove(ev) {
+        if (ev.pointerId !== pid) return;
+        var dx = (ev.clientX - startX) / state.view.zoom;
+        var dy = (ev.clientY - startY) / state.view.zoom;
+        if (dir === 'e' || dir === 'se') {
+          el.w = Math.max(140, Math.round(startW + dx));
+          wrap.style.width = el.w + 'px';
+        }
+        if (dir === 's' || dir === 'se') {
+          el.h = Math.max(60, Math.round(startH + dy));
+          wrap.style.height = el.h + 'px';
+          wrap.classList.add('fixed-height');
+        }
+        redrawConnections();
+      }
+
+      function onUp(ev) {
+        if (ev.pointerId !== pid) return;
+        try { handle.releasePointerCapture(pid); } catch (_) {}
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+        scheduleSave();
+        toast('Tamanho atualizado');
+      }
+
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+    });
+  }
+
   function createElementEl(el) {
     var wrap = document.createElement('div');
     wrap.className = 'element ' + (el.type === 'note' ? 'note' : 'text');
@@ -2010,8 +2171,27 @@
     el.text = body.textContent;
     el.html = body.innerHTML;
 
+    var handleE = document.createElement('div');
+    handleE.className = 'element-resize e';
+    handleE.title = 'Redimensionar largura';
+    var handleS = document.createElement('div');
+    handleS.className = 'element-resize s';
+    handleS.title = 'Redimensionar altura';
+    var handleSE = document.createElement('div');
+    handleSE.className = 'element-resize se';
+    handleSE.title = 'Redimensionar largura e altura';
+
     wrap.appendChild(head);
     wrap.appendChild(body);
+    wrap.appendChild(handleE);
+    wrap.appendChild(handleS);
+    wrap.appendChild(handleSE);
+
+    if (Number.isFinite(el.h) && el.h > 0) {
+      wrap.style.height = el.h + 'px';
+      wrap.classList.add('fixed-height');
+    }
+
     world.appendChild(wrap);
 
     if (!el.color) el.color = defaultColor(el.type);
@@ -2020,6 +2200,9 @@
     domById.set(el.id, rec);
     applyElementColor(rec);
     attachElementEvents(rec);
+    attachResizeHandle(el, wrap, handleE, 'e');
+    attachResizeHandle(el, wrap, handleS, 's');
+    attachResizeHandle(el, wrap, handleSE, 'se');
     return rec;
   }
 
@@ -2513,6 +2696,8 @@
       el.x = Number.isFinite(el.x) ? el.x : 0;
       el.y = Number.isFinite(el.y) ? el.y : 0;
       el.w = Number.isFinite(el.w) ? el.w : (el.type === 'note' ? 280 : 360);
+      el.h = Number(el.h);
+      if (!Number.isFinite(el.h) || el.h <= 0) delete el.h;
       el.text = typeof el.text === 'string' ? el.text : '';
       el.title = el.title || (el.type === 'note' ? 'Observação' : 'Texto');
       state.elements.push(el);
@@ -2802,6 +2987,10 @@
   dictAddBtn.addEventListener('click', appendDictToCard);
   dictNewNoteBtn.addEventListener('click', dictNewNote);
 
+  toggleInfo.addEventListener('click', function () { toggleUiPref('info'); });
+  toggleConn.addEventListener('click', function () { toggleUiPref('conn'); });
+  toggleLines.addEventListener('click', function () { toggleUiPref('lines'); });
+
   document.getElementById('addText').addEventListener('click', addTextElement);
   document.getElementById('addNote').addEventListener('click', addNoteElement);
   document.getElementById('exportJson').addEventListener('click', exportJSON);
@@ -2854,6 +3043,7 @@
     document.fonts.ready.then(function () { redrawConnections(); });
   }
 
+  applyUiPrefs(readUiPrefs());
   load();
 })();
 </script>
