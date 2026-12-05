@@ -499,6 +499,8 @@
   var zTop = 1;
   var PALETTE = ['#ffffff', '#fffbe6', '#eef3ff', '#e8f7ec', '#f3e8ff', '#ffeef2', '#fff1e6', '#eef1f5'];
   var TEXT_COLORS = ['#1f2430', '#b42318', '#315cd6', '#1a7f43', '#b54708', '#7a3bb5'];
+  var REF_COLOR = '#c40000';
+  var REF_SIZE = '14px';
 
   function uid(prefix) {
     return prefix + '_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
@@ -586,9 +588,14 @@
     var startNode = null, sOff = 0, endNode = null, eOff = 0;
     for (var j = 0; j < nodes.length; j++) {
       var len = nodes[j].nodeValue.length;
-      if (startNode === null && start <= acc + len) { startNode = nodes[j]; sOff = start - acc; }
+      if (startNode === null && start < acc + len) { startNode = nodes[j]; sOff = start - acc; }
       if (endNode === null && end <= acc + len) { endNode = nodes[j]; eOff = end - acc; }
       acc += len;
+    }
+    if (startNode === null && nodes.length && start === total) {
+      var lastNode = nodes[nodes.length - 1];
+      startNode = lastNode;
+      sOff = lastNode.nodeValue.length;
     }
     if (!startNode || !endNode) return null;
 
@@ -1374,6 +1381,54 @@
     }
   }
 
+  function nodeInRefMark(node, body) {
+    var el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+    while (el && el !== body) {
+      if (el.getAttribute && el.getAttribute('data-ref-mark') === '1') return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
+  function ensureReferenceStyle(rec, anchor) {
+    if (!rec || !anchor || anchor.start == null) return false;
+    var range = createRangeFromOffsets(rec.body, anchor.start, anchor.end);
+    if (!range) return false;
+    if (nodeInRefMark(range.startContainer, rec.body) && nodeInRefMark(range.endContainer, rec.body)) return false;
+
+    var frag;
+    try { frag = range.extractContents(); } catch (e) { return false; }
+
+    var els = frag.querySelectorAll('*');
+    for (var i = els.length - 1; i >= 0; i--) {
+      var e = els[i];
+      if (e.style) {
+        e.style.fontWeight = '';
+        e.style.color = '';
+        e.style.fontSize = '';
+      }
+      if (e.tagName === 'B' || e.tagName === 'STRONG' || e.tagName === 'FONT') unwrapElement(e);
+    }
+
+    var span = document.createElement('span');
+    span.setAttribute('data-ref-mark', '1');
+    span.style.fontWeight = '700';
+    span.style.color = REF_COLOR;
+    span.style.fontSize = REF_SIZE;
+    span.appendChild(frag);
+    try { range.insertNode(span); } catch (e) { return false; }
+
+    rec.el.text = rec.body.textContent;
+    rec.el.html = rec.body.innerHTML;
+    return true;
+  }
+
+  function applyReferenceStyle(elementId, anchor) {
+    var rec = domById.get(elementId);
+    if (!rec) return;
+    if (ensureReferenceStyle(rec, anchor)) syncTextNow(rec);
+  }
+
   function afterFormat() {
     var rec = formatBody ? domById.get(formatBody.dataset.id) : null;
     if (rec) syncTextNow(rec);
@@ -2133,6 +2188,7 @@
     var rec = createElementEl(note);
     rec.wrap.style.zIndex = String(++zTop);
 
+    if (from.start != null) applyReferenceStyle(from.elementId, from);
     cancelPlacement();
     window.getSelection().removeAllRanges();
     scheduleSave();
@@ -2351,6 +2407,8 @@
       toStatus: 'ok'
     });
     endConnection();
+    if (from.start != null) applyReferenceStyle(from.elementId, from);
+    if (to.start != null) applyReferenceStyle(to.elementId, to);
     scheduleSave();
     redrawConnections();
     refreshConnList();
@@ -2467,6 +2525,21 @@
 
     requestAnimationFrame(function () {
       for (var k = 0; k < state.elements.length; k++) validateElementAnchors(state.elements[k].id);
+
+      var marked = false;
+      for (var m = 0; m < state.connections.length; m++) {
+        var conn = state.connections[m];
+        if (conn.from && conn.from.start != null && conn.fromStatus !== 'broken') {
+          var fromRec = domById.get(conn.from.elementId);
+          if (fromRec && ensureReferenceStyle(fromRec, conn.from)) marked = true;
+        }
+        if (conn.to && conn.to.start != null && conn.toStatus !== 'broken') {
+          var toRec = domById.get(conn.to.elementId);
+          if (toRec && ensureReferenceStyle(toRec, conn.to)) marked = true;
+        }
+      }
+      if (marked) saveNow();
+
       redrawConnections();
       refreshConnList();
     });
