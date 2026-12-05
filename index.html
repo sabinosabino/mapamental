@@ -84,6 +84,13 @@
     border-radius: 5px; cursor: pointer;
   }
   .element-head .element-connect:hover { color: #315cd6; background: #eef3ff; }
+  .element-head .element-dict {
+    flex: none;
+    border: 0; background: transparent; color: #5a6272;
+    font: inherit; font-size: 12px; font-weight: 700; line-height: 1;
+    padding: 2px 5px; border-radius: 5px; cursor: pointer;
+  }
+  .element-head .element-dict:hover { color: #315cd6; background: #eef3ff; }
   .element.connect-source { outline: 2px solid #3b6cf0; outline-offset: 2px; }
   .element.connect-target { outline: 2px dashed #3b6cf0; outline-offset: 2px; }
 
@@ -231,6 +238,46 @@
     background: #ffffff; cursor: pointer;
   }
 
+  #dictPopover {
+    position: fixed; z-index: 151;
+    width: 340px; max-width: calc(100vw - 20px);
+    padding: 10px; border-radius: 12px;
+    background: #ffffff; border: 1px solid #e1e4ea;
+    box-shadow: 0 12px 30px rgba(20, 30, 50, .16);
+    font-size: 13px; color: #37404f;
+  }
+  #dictPopover[hidden] { display: none; }
+  #dictPopover .dict-head { display: flex; gap: 6px; }
+  #dictPopover .dict-head input {
+    flex: 1; min-width: 0; font: inherit;
+    padding: 7px 9px; border: 1px solid #d7dbe3; border-radius: 8px; outline: none;
+  }
+  #dictPopover .dict-head input:focus { border-color: #3b6cf0; box-shadow: 0 0 0 3px rgba(59, 108, 240, .12); }
+  #dictPopover .dict-head button,
+  #dictPopover .dict-actions button {
+    font: inherit; font-size: 12px; padding: 7px 10px;
+    border: 1px solid #d7dbe3; border-radius: 8px;
+    background: #ffffff; color: #2a3242; cursor: pointer;
+  }
+  #dictPopover .dict-head button:hover,
+  #dictPopover .dict-actions button:hover { background: #f3f5f9; }
+  #dictPopover .dict-actions button:disabled { opacity: .5; cursor: default; }
+  #dictPopover .dict-status { margin: 8px 2px 0; min-height: 16px; font-size: 12px; color: #6b7280; }
+  #dictPopover .dict-results {
+    max-height: 240px; overflow: auto; margin-top: 6px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  #dictPopover .dict-word { font-weight: 700; color: #1f2430; }
+  #dictPopover .dict-sense {
+    padding: 6px 8px; border-radius: 8px;
+    background: #f6f8fb; border: 1px solid #e6eaf1;
+  }
+  #dictPopover .dict-gram { font-size: 11px; color: #6b7280; margin-bottom: 3px; }
+  #dictPopover .dict-def { white-space: pre-wrap; line-height: 1.45; }
+  #dictPopover .dict-actions { display: flex; gap: 6px; margin-top: 9px; }
+  #dictPopover .dict-actions button { flex: 1; }
+  #dictPopover .dict-source { margin-top: 7px; font-size: 11px; color: #98a0ad; text-align: right; }
+
   #placementLayer {
     position: fixed; inset: 0; z-index: 80; cursor: crosshair;
   }
@@ -323,12 +370,14 @@
     <button type="button" data-fmt="clear" title="Limpar formatação">limpar</button>
     <span class="fmt-sep"></span>
     <button type="button" data-fmt="connect" title="Criar conexão a partir da seleção">conectar</button>
+    <button type="button" data-fmt="dict" title="Buscar significado da palavra selecionada">D</button>
   </div>
 
   <div id="info">
     <b>Como usar</b>
     <ol>
       <li>Selecione uma palavra e use a barra para <b>negrito, itálico, cor e tamanho</b>.</li>
+      <li>Use <b>D</b> na seleção (ou o <b>D</b> do card) para buscar o significado no Dicionário Aberto e adicionar ao card ou criar um card.</li>
       <li>Selecione uma palavra, clique em <b>Criar ramificação</b> e clique no quadro para escolher o local.</li>
       <li>Use o <b>＋</b> no cabeçalho para ramificar a caixa inteira até onde quiser.</li>
       <li>Use o <b>→</b> no cabeçalho (ou <b>conectar</b> na seleção) e clique em uma palavra/card de destino para criar a linha.</li>
@@ -354,6 +403,20 @@
       <span>Personalizada</span>
       <input type="color" id="customColor" value="#ffffff">
     </div>
+  </div>
+
+  <div id="dictPopover" hidden>
+    <div class="dict-head">
+      <input type="text" id="dictInput" placeholder="Buscar palavra…" autocomplete="off" spellcheck="false">
+      <button type="button" id="dictSearch">Buscar</button>
+    </div>
+    <div id="dictStatus" class="dict-status"></div>
+    <div id="dictResults" class="dict-results"></div>
+    <div class="dict-actions">
+      <button type="button" id="dictAdd" disabled>Adicionar ao card</button>
+      <button type="button" id="dictNewNote" disabled>Novo card</button>
+    </div>
+    <div class="dict-source">Fonte: Dicionário Aberto</div>
   </div>
 
   <div id="placementLayer" hidden></div>
@@ -397,6 +460,13 @@
   var connectPreview = document.getElementById('connectPreview');
   var connectPreviewPath = document.getElementById('connectPreviewPath');
   var connDeleteBtn = document.getElementById('connDeleteBtn');
+  var dictPopover = document.getElementById('dictPopover');
+  var dictInput = document.getElementById('dictInput');
+  var dictSearchBtn = document.getElementById('dictSearch');
+  var dictStatus = document.getElementById('dictStatus');
+  var dictResults = document.getElementById('dictResults');
+  var dictAddBtn = document.getElementById('dictAdd');
+  var dictNewNoteBtn = document.getElementById('dictNewNote');
 
   var state = { elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } };
   var domById = new Map();
@@ -414,6 +484,13 @@
   var placingBranch = null;
   var placementCursor = { x: 0, y: 0 };
   var placementGhostPos = { x: 0, y: 0 };
+  var placementPrefill = null;
+  var dictTargetId = null;
+  var dictAnchor = null;
+  var dictAnchorEl = null;
+  var dictResultText = '';
+  var dictRequestId = 0;
+  var dictController = null;
   var connectingSource = null;
   var connectHoverId = null;
   var connectCursor = { x: 0, y: 0 };
@@ -882,6 +959,7 @@
   function openColorPicker(id, anchor) {
     var el = getElement(id);
     if (!el) return;
+    closeDict();
     selectElement(id);
     colorTargetId = id;
     hideBranchButton();
@@ -908,6 +986,226 @@
   function closeColorPicker() {
     colorPopover.hidden = true;
     colorTargetId = null;
+  }
+
+  function normalizeDictWord(s) {
+    var m = String(s == null ? '' : s).match(/[A-Za-z0-9À-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ'-]*/);
+    return m ? m[0] : '';
+  }
+
+  function cleanDictText(s) {
+    return String(s == null ? '' : s)
+      .replace(/\r/g, '')
+      .split('\n')
+      .map(function (l) { return l.replace(/\s+/g, ' ').trim(); })
+      .filter(function (l) { return l.length > 0; })
+      .join('\n');
+  }
+
+  function parseDictionary(data) {
+    var out = { word: '', senses: [] };
+    if (!Array.isArray(data)) return out;
+    for (var i = 0; i < data.length; i++) {
+      var xml = data[i] && data[i].xml;
+      if (!xml) continue;
+      var doc;
+      try { doc = new DOMParser().parseFromString(xml, 'application/xml'); }
+      catch (e) { continue; }
+      if (doc.getElementsByTagName('parsererror').length) continue;
+
+      var orth = doc.getElementsByTagName('orth')[0];
+      if (orth && !out.word) out.word = cleanDictText(orth.textContent).replace(/\n/g, ' ');
+
+      var senseEls = doc.getElementsByTagName('sense');
+      for (var j = 0; j < senseEls.length; j++) {
+        var se = senseEls[j];
+        var defEl = se.getElementsByTagName('def')[0];
+        var defText = defEl ? cleanDictText(defEl.textContent) : '';
+        if (!defText) continue;
+        var gramEl = se.getElementsByTagName('gramGrp')[0];
+        var gram = gramEl ? cleanDictText(gramEl.textContent).replace(/\n/g, ' ') : '';
+        out.senses.push({ gram: gram, def: defText });
+      }
+    }
+    return out;
+  }
+
+  function positionDictPopover(anchorEl) {
+    var r = anchorEl && anchorEl.getBoundingClientRect
+      ? anchorEl.getBoundingClientRect()
+      : { left: 20, top: 80, bottom: 110 };
+    var pw = dictPopover.offsetWidth || 340;
+    var ph = dictPopover.offsetHeight || 260;
+    var x = Math.min(r.left, window.innerWidth - pw - 10);
+    var y = r.bottom + 8;
+    if (y + ph > window.innerHeight - 10) y = Math.max(10, r.top - ph - 8);
+    dictPopover.style.left = Math.max(10, x) + 'px';
+    dictPopover.style.top = Math.max(10, y) + 'px';
+  }
+
+  function openDict(elementId, anchorEl, anchor) {
+    var el = getElement(elementId);
+    if (!el) return;
+    if (dictTargetId === elementId && !dictPopover.hidden && !anchor) {
+      closeDict();
+      return;
+    }
+    hideBranchButton();
+    closeColorPicker();
+    endConnection();
+    cancelPlacement();
+
+    dictTargetId = elementId;
+    dictAnchor = anchor || null;
+    dictAnchorEl = anchorEl || null;
+    dictResultText = '';
+    dictInput.value = anchor && anchor.text ? normalizeDictWord(anchor.text) : '';
+    dictStatus.textContent = '';
+    dictResults.textContent = '';
+    dictAddBtn.disabled = true;
+    dictNewNoteBtn.disabled = true;
+    dictPopover.hidden = false;
+    positionDictPopover(dictAnchorEl);
+    dictInput.focus();
+    if (dictInput.value) searchDict();
+  }
+
+  function closeDict() {
+    if (dictController) {
+      try { dictController.abort(); } catch (e) {}
+      dictController = null;
+    }
+    dictRequestId++;
+    dictPopover.hidden = true;
+    dictTargetId = null;
+    dictAnchor = null;
+    dictAnchorEl = null;
+    dictResultText = '';
+  }
+
+  function searchDict() {
+    var word = normalizeDictWord(dictInput.value);
+    if (!word) {
+      dictStatus.textContent = 'Digite uma palavra.';
+      return;
+    }
+    dictInput.value = word;
+    var reqId = ++dictRequestId;
+    dictStatus.textContent = 'Buscando…';
+    dictResults.textContent = '';
+    dictResultText = '';
+    dictAddBtn.disabled = true;
+    dictNewNoteBtn.disabled = true;
+
+    if (dictController) {
+      try { dictController.abort(); } catch (e) {}
+    }
+    dictController = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (dictController) {
+        try { dictController.abort(); } catch (e) {}
+      }
+    }, 15000);
+
+    var opts = dictController ? { signal: dictController.signal } : {};
+    fetch('https://api.dicionario-aberto.net/word/' + encodeURIComponent(word), opts)
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (reqId !== dictRequestId) return;
+        clearTimeout(timer);
+        handleDictData(word, data);
+      })
+      .catch(function (err) {
+        if (reqId !== dictRequestId) return;
+        clearTimeout(timer);
+        dictStatus.textContent = err && err.name === 'AbortError'
+          ? 'A busca demorou demais. Tente novamente.'
+          : 'Não foi possível buscar agora. Verifique a conexão.';
+      });
+  }
+
+  function handleDictData(word, data) {
+    var parsed = parseDictionary(data);
+    if (!parsed.senses.length) {
+      dictStatus.textContent = 'Nenhum significado encontrado para "' + word + '".';
+      return;
+    }
+    var title = parsed.word || word;
+    dictStatus.textContent = '';
+    dictResults.textContent = '';
+
+    var titleEl = document.createElement('div');
+    titleEl.className = 'dict-word';
+    titleEl.textContent = title;
+    dictResults.appendChild(titleEl);
+
+    for (var i = 0; i < parsed.senses.length; i++) {
+      var s = parsed.senses[i];
+      var box = document.createElement('div');
+      box.className = 'dict-sense';
+      if (s.gram) {
+        var g = document.createElement('div');
+        g.className = 'dict-gram';
+        g.textContent = s.gram;
+        box.appendChild(g);
+      }
+      var d = document.createElement('div');
+      d.className = 'dict-def';
+      d.textContent = s.def;
+      box.appendChild(d);
+      dictResults.appendChild(box);
+    }
+
+    var lines = ['Significado de "' + title + '":'];
+    for (var j = 0; j < parsed.senses.length; j++) {
+      var sense = parsed.senses[j];
+      if (sense.gram) lines.push(sense.gram + ':');
+      lines.push(sense.def);
+    }
+    lines.push('— Dicionário Aberto');
+    dictResultText = lines.join('\n');
+
+    dictAddBtn.disabled = false;
+    dictNewNoteBtn.disabled = false;
+    positionDictPopover(dictAnchorEl);
+  }
+
+  function appendDictToCard() {
+    if (!dictResultText || !dictTargetId) return;
+    var rec = domById.get(dictTargetId);
+    if (!rec) { closeDict(); return; }
+    var body = rec.body;
+    var prefix = body.textContent && body.textContent.length ? '\n\n' : '';
+    body.appendChild(document.createTextNode(prefix + dictResultText));
+    syncTextNow(rec);
+    closeDict();
+    toast('Significado adicionado ao card');
+  }
+
+  function dictNewNote() {
+    if (!dictResultText || !dictTargetId) return;
+    var source = dictAnchor
+      ? { elementId: dictAnchor.elementId, start: dictAnchor.start, end: dictAnchor.end, text: dictAnchor.text }
+      : { elementId: dictTargetId };
+    var text = dictResultText;
+    closeDict();
+    startPlacement(source, text);
+  }
+
+  function wordAnchorFromSelectionInBody(body, elementId) {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+    var range = sel.getRangeAt(0);
+    if (!body.contains(range.startContainer) || !body.contains(range.endContainer)) return null;
+    var start = pointToOffset(body, range.startContainer, range.startOffset);
+    var end = pointToOffset(body, range.endContainer, range.endOffset);
+    if (start == null || end == null || end <= start) return null;
+    var text = body.textContent.slice(start, end);
+    if (!text.trim()) return null;
+    return { elementId: elementId, start: start, end: end, text: text };
   }
 
   function findBodyEl(node) {
@@ -1601,6 +1899,20 @@
       startConnection({ elementId: el.id });
     });
 
+    var dictBtnEl = document.createElement('button');
+    dictBtnEl.type = 'button';
+    dictBtnEl.className = 'element-dict';
+    dictBtnEl.textContent = 'D';
+    dictBtnEl.title = 'Dicionário: buscar significado';
+    dictBtnEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    dictBtnEl.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    dictBtnEl.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var recNow = domById.get(el.id);
+      var anchor = recNow ? wordAnchorFromSelectionInBody(recNow.body, el.id) : null;
+      openDict(el.id, dictBtnEl, anchor);
+    });
+
     var colorBtn = document.createElement('button');
     colorBtn.type = 'button';
     colorBtn.className = 'element-color';
@@ -1629,6 +1941,7 @@
     head.appendChild(grip);
     head.appendChild(branchBtnEl);
     head.appendChild(connectBtnEl);
+    head.appendChild(dictBtnEl);
     head.appendChild(colorBtn);
     head.appendChild(delBtn);
 
@@ -1736,12 +2049,14 @@
     placementGhost.style.width = (280 * state.view.zoom) + 'px';
   }
 
-  function startPlacement(source) {
+  function startPlacement(source, prefillText) {
     var el = getElement(source.elementId);
     if (!el) return;
+    closeDict();
     endConnection();
     clearConnectionSelection();
     placingBranch = source;
+    placementPrefill = prefillText || null;
     hideBranchButton();
     closeColorPicker();
     branchBtn.hidden = true;
@@ -1773,6 +2088,7 @@
 
   function cancelPlacement() {
     placingBranch = null;
+    placementPrefill = null;
     document.body.classList.remove('placing-branch');
     placementLayer.hidden = true;
     placementGhost.hidden = true;
@@ -1784,6 +2100,7 @@
     if (!source) return;
     var srcEl = getElement(source.elementId);
     if (!srcEl) { cancelPlacement(); return; }
+    var prefill = placementPrefill;
 
     var wx = (clientX - state.view.x) / state.view.zoom;
     var wy = (clientY - state.view.y) / state.view.zoom;
@@ -1795,7 +2112,7 @@
       y: wy,
       w: 280,
       color: defaultColor('note'),
-      text: 'Escreva sua observação…'
+      text: prefill || 'Escreva sua observação…'
     };
     var from;
     if (source.start != null) {
@@ -1821,7 +2138,7 @@
     scheduleSave();
     redrawConnections();
     refreshConnList();
-    focusBody(rec);
+    if (!prefill) focusBody(rec);
     toast(source.start != null ? 'Ramificação criada a partir de "' + source.text + '"' : 'Ramificação criada a partir da caixa');
   }
 
@@ -1899,6 +2216,7 @@
   function startConnection(source) {
     var el = getElement(source.elementId);
     if (!el) return;
+    closeDict();
     cancelPlacement();
     hideBranchButton();
     closeColorPicker();
@@ -2051,6 +2369,7 @@
   function addTextElement() {
     cancelPlacement();
     endConnection();
+    closeDict();
     hideBranchButton();
     var pos = centerWorldFor(360, 60);
     var textEl = {
@@ -2073,6 +2392,7 @@
   function addNoteElement() {
     cancelPlacement();
     endConnection();
+    closeDict();
     hideBranchButton();
     var pos = centerWorldFor(280, 60);
     var note = {
@@ -2171,6 +2491,7 @@
     e.preventDefault();
     hideBranchButton();
     closeColorPicker();
+    closeDict();
     zoomAtPoint(e.clientX, e.clientY, e.deltaY);
   }, { passive: false });
 
@@ -2238,6 +2559,7 @@
       clearElementSelection();
       clearConnectionSelection();
       closeColorPicker();
+      closeDict();
     }
     if (e.button === 1 || (e.button === 0 && isBackground)) {
       e.preventDefault();
@@ -2284,6 +2606,8 @@
     hideBranchButton();
     var insidePicker = t && t.closest && (t.closest('#colorPopover') || t.closest('.element-color'));
     if (!insidePicker) closeColorPicker();
+    var insideDict = t && t.closest && (t.closest('#dictPopover') || t.closest('.element-dict'));
+    if (!insideDict) closeDict();
   });
 
   document.addEventListener('selectionchange', function () {
@@ -2304,6 +2628,7 @@
       }
       hideBranchButton();
       closeColorPicker();
+      closeDict();
       clearElementSelection();
       clearConnectionSelection();
       return;
@@ -2346,6 +2671,13 @@
     else if (fmt === 'connect') {
       if (pendingAnchor) startConnection(pendingAnchor);
     }
+    else if (fmt === 'dict') {
+      if (pendingAnchor) {
+        var rec = domById.get(pendingAnchor.elementId);
+        var el2 = rec ? rec.wrap.querySelector('.element-dict') : btn;
+        openDict(pendingAnchor.elementId, el2, pendingAnchor);
+      }
+    }
   });
 
   for (var tc = 0; tc < TEXT_COLORS.length; tc++) {
@@ -2387,6 +2719,16 @@
     if (colorTargetId) setElementColor(colorTargetId, customColor.value);
   });
 
+  dictSearchBtn.addEventListener('click', searchDict);
+  dictInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      searchDict();
+    }
+  });
+  dictAddBtn.addEventListener('click', appendDictToCard);
+  dictNewNoteBtn.addEventListener('click', dictNewNote);
+
   document.getElementById('addText').addEventListener('click', addTextElement);
   document.getElementById('addNote').addEventListener('click', addNoteElement);
   document.getElementById('exportJson').addEventListener('click', exportJSON);
@@ -2397,6 +2739,7 @@
   document.getElementById('importJson').addEventListener('click', function () {
     cancelPlacement();
     endConnection();
+    closeDict();
     importFile.value = '';
     importFile.click();
   });
@@ -2407,6 +2750,7 @@
   document.getElementById('clearAll').addEventListener('click', function () {
     cancelPlacement();
     endConnection();
+    closeDict();
     hideBranchButton();
     if (!window.confirm('Apagar todos os elementos e conexões do mapa?')) return;
     skipUnloadSave = true;
