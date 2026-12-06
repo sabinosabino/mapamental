@@ -430,7 +430,7 @@
   <div id="tabBar">
     <div id="tabList"></div>
     <button id="addTab" type="button" title="Nova aba (máx. 5)">+</button>
-    <span id="tabCounter" class="tab-counter">1/5</span>
+    <span id="tabCounter" class="tab-counter">1/10</span>
   </div>
 
   <div id="toolbar">
@@ -443,6 +443,7 @@
     <button id="toggleLines" type="button" class="toggle active" aria-pressed="true" title="Mostrar/ocultar linhas de conexão">Linhas</button>
     <span class="sep"></span>
     <button id="exportJson" type="button" title="Exportar os dados do mapa em JSON">JSON</button>
+    <button id="exportZip" type="button" title="Exportar todas as abas em um arquivo ZIP">ZIP</button>
     <button id="exportPng" type="button" title="Exportar o mapa como imagem PNG">PNG</button>
     <button id="exportPdf" type="button" title="Exportar o mapa como PDF (paisagem)">PDF</button>
     <button id="importJson" type="button" title="Importar um mapa a partir de um arquivo JSON">Importar</button>
@@ -485,7 +486,7 @@
       <li>Mude a cor da caixa pelo <b>quadradinho colorido</b> no cabeçalho.</li>
       <li>Exclua um elemento pelo <b>✕</b> do cabeçalho (ou clique no cabeçalho e tecle <b>Delete</b>).</li>
       <li>Exclua uma conexão clicando na linha e usando o <b>✕</b> que aparece ou tecla <b>Delete</b> (ou pelo ✕ no painel Conexões).</li>
-      <li>Exporte com <b>JSON</b>, <b>PNG</b> ou <b>PDF</b> (paisagem).</li>
+      <li>Exporte a aba em <b>JSON</b>, todas as abas em <b>ZIP</b>, ou o mapa em <b>PNG</b>/<b>PDF</b>.</li>
     </ol>
   </div>
 
@@ -537,7 +538,7 @@
   var STORAGE_KEY = 'bm:poc:state';
   var TAB_INDEX_KEY = 'bm:tabs:v1';
   var TAB_PREFIX = 'bm:tab:';
-  var MAX_TABS = 5;
+  var MAX_TABS = 10;
   var NS = 'http://www.w3.org/2000/svg';
   var GRID = 26;
   var FONT_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -1925,6 +1926,168 @@
     var data = JSON.stringify(state, null, 2);
     downloadBlob(new Blob([data], { type: 'application/json' }), 'mapa-mental-' + timestamp() + '.json');
     toast('JSON exportado');
+  }
+
+  var CRC32_TABLE = (function () {
+    var table = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) {
+      c = CRC32_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function utf8Bytes(str) {
+    str = String(str == null ? '' : str);
+    var out = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+        var c2 = str.charCodeAt(i + 1);
+        if (c2 >= 0xDC00 && c2 <= 0xDFFF) {
+          c = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+          i++;
+        }
+      }
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else out.push(0xF0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return new Uint8Array(out);
+  }
+
+  function zipU16(v) { return [v & 255, (v >>> 8) & 255]; }
+  function zipU32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+
+  function makeZip(files) {
+    var localChunks = [];
+    var centralChunks = [];
+    var offset = 0;
+    var now = new Date();
+    var dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2)) & 0xffff;
+    var dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xffff;
+
+    for (var i = 0; i < files.length; i++) {
+      var nameBytes = utf8Bytes(files[i].name);
+      var data = files[i].data;
+      var crc = crc32(data);
+
+      var local = [];
+      local = local.concat(zipU32(0x04034b50));
+      local = local.concat(zipU16(20));
+      local = local.concat(zipU16(0x0800));
+      local = local.concat(zipU16(0));
+      local = local.concat(zipU16(dosTime));
+      local = local.concat(zipU16(dosDate));
+      local = local.concat(zipU32(crc));
+      local = local.concat(zipU32(data.length));
+      local = local.concat(zipU32(data.length));
+      local = local.concat(zipU16(nameBytes.length));
+      local = local.concat(zipU16(0));
+      localChunks.push(new Uint8Array(local), nameBytes, data);
+
+      var central = [];
+      central = central.concat(zipU32(0x02014b50));
+      central = central.concat(zipU16(20));
+      central = central.concat(zipU16(20));
+      central = central.concat(zipU16(0x0800));
+      central = central.concat(zipU16(0));
+      central = central.concat(zipU16(dosTime));
+      central = central.concat(zipU16(dosDate));
+      central = central.concat(zipU32(crc));
+      central = central.concat(zipU32(data.length));
+      central = central.concat(zipU32(data.length));
+      central = central.concat(zipU16(nameBytes.length));
+      central = central.concat(zipU16(0));
+      central = central.concat(zipU16(0));
+      central = central.concat(zipU16(0));
+      central = central.concat(zipU16(0));
+      central = central.concat(zipU32(0));
+      central = central.concat(zipU32(offset));
+      centralChunks.push(new Uint8Array(central), nameBytes);
+
+      offset += local.length + nameBytes.length + data.length;
+    }
+
+    var centralSize = 0;
+    for (var j = 0; j < centralChunks.length; j++) centralSize += centralChunks[j].length;
+
+    var eocd = [];
+    eocd = eocd.concat(zipU32(0x06054b50));
+    eocd = eocd.concat(zipU16(0));
+    eocd = eocd.concat(zipU16(0));
+    eocd = eocd.concat(zipU16(files.length));
+    eocd = eocd.concat(zipU16(files.length));
+    eocd = eocd.concat(zipU32(centralSize));
+    eocd = eocd.concat(zipU32(offset));
+    eocd = eocd.concat(zipU16(0));
+
+    var all = localChunks.concat(centralChunks, [new Uint8Array(eocd)]);
+    return new Blob(all, { type: 'application/zip' });
+  }
+
+  function zipSafeName(name) {
+    var s = String(name == null ? '' : name)
+      .replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    return s || 'projeto';
+  }
+
+  function prettyJson(raw) {
+    try { return JSON.stringify(JSON.parse(raw), null, 2); }
+    catch (e) { return raw; }
+  }
+
+  function exportProjectZip() {
+    syncAllTexts(true);
+    saveNow();
+    saveTabRegistry();
+
+    var files = [];
+    var manifest = {
+      app: 'mapa-mental-biblico',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeId: activeTabId,
+      tabs: []
+    };
+
+    for (var i = 0; i < tabs.length; i++) {
+      var tab = tabs[i];
+      var raw = null;
+      if (tab.id === activeTabId) {
+        raw = JSON.stringify(state);
+      } else {
+        try { raw = localStorage.getItem(mapKeyForTab(tab)); } catch (e) {}
+      }
+      if (raw == null) raw = JSON.stringify({ elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } });
+      var fileName = String(i + 1).padStart(2, '0') + '-' + zipSafeName(tab.name) + '.json';
+      files.push({ name: fileName, data: utf8Bytes(prettyJson(raw)) });
+      manifest.tabs.push({
+        id: tab.id,
+        name: tab.name,
+        file: fileName,
+        active: tab.id === activeTabId,
+        legacy: !!tab.legacy
+      });
+    }
+
+    files.unshift({ name: 'manifest.json', data: utf8Bytes(JSON.stringify(manifest, null, 2)) });
+    var blob = makeZip(files);
+    downloadBlob(blob, 'mapa-mental-projetos-' + timestamp() + '.zip');
+    toast('Projeto exportado em ZIP');
   }
 
   function whenImagesReady(callback) {
@@ -3400,6 +3563,7 @@
   document.getElementById('addText').addEventListener('click', addTextElement);
   document.getElementById('addNote').addEventListener('click', addNoteElement);
   document.getElementById('exportJson').addEventListener('click', exportJSON);
+  document.getElementById('exportZip').addEventListener('click', exportProjectZip);
   document.getElementById('exportPng').addEventListener('click', exportPNG);
   document.getElementById('exportPdf').addEventListener('click', exportPDF);
 
