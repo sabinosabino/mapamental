@@ -177,8 +177,44 @@
   .element:hover .element-resize::after,
   .element.selected .element-resize::after { opacity: 1; }
 
+  #tabBar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 110;
+    display: flex; align-items: center; gap: 6px;
+    height: 46px; padding: 8px 12px 0;
+    background: rgba(255, 255, 255, .95);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid #e1e4ea;
+    overflow: hidden;
+  }
+  #tabList {
+    display: flex; align-items: flex-end; gap: 6px;
+    flex: 1; height: 100%; overflow-x: auto; overflow-y: hidden;
+  }
+  .tab {
+    display: flex; align-items: center; gap: 6px; flex: none;
+    padding: 6px 9px; border-radius: 8px 8px 0 0;
+    background: #f1f4f9; border: 1px solid #e1e4ea; border-bottom: none;
+    font-size: 13px; color: #4a5262; cursor: pointer;
+    white-space: nowrap; user-select: none;
+  }
+  .tab.active { background: #ffffff; color: #315cd6; font-weight: 600; }
+  .tab .tab-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+  .tab .tab-close {
+    border: 0; background: transparent; color: #98a0ad; cursor: pointer;
+    font: inherit; font-size: 12px; line-height: 1; padding: 1px 3px; border-radius: 4px;
+  }
+  .tab .tab-close:hover { color: #b42318; background: #fef3f2; }
+  #addTab {
+    flex: none; width: 28px; height: 28px; border-radius: 8px;
+    border: 1px solid #d7dbe3; background: #ffffff; color: #2a3242;
+    font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+  }
+  #addTab:hover { background: #f3f5f9; }
+  #addTab.limit { opacity: .45; cursor: not-allowed; }
+  .tab-counter { flex: none; font-size: 12px; color: #98a0ad; padding-right: 4px; }
+
   #toolbar {
-    position: fixed; top: 14px; left: 14px; z-index: 100;
+    position: fixed; top: 58px; left: 14px; z-index: 100;
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     padding: 9px 11px;
     background: rgba(255, 255, 255, .92);
@@ -373,13 +409,13 @@
   #connDeleteBtn[hidden] { display: none; }
 
   #toast {
-    position: fixed; top: 18px; left: 50%; transform: translate(-50%, -12px);
+    position: fixed; top: 106px; right: 18px; transform: translateY(-12px);
     z-index: 200; pointer-events: none;
     padding: 9px 16px; border-radius: 999px;
     background: #1f2937; color: #fff; font-size: 13px;
     opacity: 0; transition: opacity .18s ease, transform .18s ease;
   }
-  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
@@ -390,6 +426,12 @@
   <svg id="overlay" xmlns="http://www.w3.org/2000/svg">
     <g id="connLayer"></g>
   </svg>
+
+  <div id="tabBar">
+    <div id="tabList"></div>
+    <button id="addTab" type="button" title="Nova aba (máx. 5)">+</button>
+    <span id="tabCounter" class="tab-counter">1/5</span>
+  </div>
 
   <div id="toolbar">
     <span class="brand">Mapa Mental Bíblico</span>
@@ -493,6 +535,9 @@
   'use strict';
 
   var STORAGE_KEY = 'bm:poc:state';
+  var TAB_INDEX_KEY = 'bm:tabs:v1';
+  var TAB_PREFIX = 'bm:tab:';
+  var MAX_TABS = 5;
   var NS = 'http://www.w3.org/2000/svg';
   var GRID = 26;
   var FONT_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -509,6 +554,9 @@
   var toggleInfo = document.getElementById('toggleInfo');
   var toggleConn = document.getElementById('toggleConn');
   var toggleLines = document.getElementById('toggleLines');
+  var tabList = document.getElementById('tabList');
+  var addTabBtn = document.getElementById('addTab');
+  var tabCounter = document.getElementById('tabCounter');
   var colorPopover = document.getElementById('colorPopover');
   var colorSwatches = document.getElementById('colorSwatches');
   var customColor = document.getElementById('customColor');
@@ -529,6 +577,8 @@
   var dictNewNoteBtn = document.getElementById('dictNewNote');
 
   var state = { elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } };
+  var tabs = [];
+  var activeTabId = null;
   var domById = new Map();
   var pendingAnchor = null;
   var panning = null;
@@ -555,7 +605,6 @@
   var connectHoverId = null;
   var connectCursor = { x: 0, y: 0 };
   var isEditingText = false;
-  var skipUnloadSave = false;
   var linesHidden = false;
   var UI_KEY = 'bm:ui:v1';
   var zTop = 1;
@@ -823,7 +872,7 @@
 
   function saveNow() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(currentMapKey(), JSON.stringify(state));
     } catch (err) {
       if (err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014)) {
         toast('Limite de armazenamento atingido. Remova imagens grandes.');
@@ -1961,12 +2010,11 @@
         toast('JSON inválido: ' + err.message);
         return;
       }
-      if (!window.confirm('Substituir o mapa atual pelo arquivo importado?')) return;
+      if (!window.confirm('Substituir o mapa desta aba pelo arquivo importado?')) return;
       try {
-        skipUnloadSave = true;
-        clearTimeout(saveTimer);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-        window.location.reload();
+        applyMapData(data);
+        saveNow();
+        toast('Mapa importado nesta aba');
       } catch (err) {
         toast('Falha ao importar: ' + err.message);
       }
@@ -2801,51 +2849,62 @@
     viewport.style.backgroundPosition = state.view.x + 'px ' + state.view.y + 'px';
   }
 
-  function seed() {
-    state.elements = [{
-      id: uid('el'),
-      type: 'text',
-      x: 140,
-      y: 160,
-      w: 380,
-      title: 'Gênesis 1:1',
-      text: 'No princípio, criou Deus os céus e a terra.'
-    }];
-    state.connections = [];
-    state.view = { x: 0, y: 0, zoom: 1 };
-    var rec = createElementEl(state.elements[0]);
-    rec.wrap.style.zIndex = String(++zTop);
-    applyView();
-    saveNow();
-    requestAnimationFrame(function () {
-      redrawConnections();
-      refreshConnList();
+  function resetRuntimeState() {
+    placingBranch = null;
+    placementPrefill = null;
+    connectingSource = null;
+    connectHoverId = null;
+    pendingAnchor = null;
+    formatBody = null;
+    formatRange = null;
+    formattingInProgress = false;
+    selectedElementId = null;
+    selectedConnectionId = null;
+    colorTargetId = null;
+    isEditingText = false;
+    panning = null;
+    clearTimeout(saveTimer);
+    domById.forEach(function (rec) {
+      var t = textTimers.get(rec);
+      if (t) clearTimeout(t);
     });
+    textTimers = new WeakMap();
+    hideBranchButton();
+    closeColorPicker();
+    closeDict();
+    document.body.classList.remove('placing-branch', 'connecting-branch');
+    placementLayer.hidden = true;
+    placementGhost.hidden = true;
+    placementHint.hidden = true;
+    connectPreview.hidden = true;
+    connDeleteBtn.hidden = true;
   }
 
-  function load() {
-    var raw = null;
-    try { raw = localStorage.getItem(STORAGE_KEY); } catch (_) {}
-    if (raw === null) { seed(); return; }
+  function applyMapData(data) {
+    resetRuntimeState();
+    world.textContent = '';
+    domById.clear();
+    zTop = 1;
+    state.elements = [];
+    state.connections = [];
+    state.view = { x: 0, y: 0, zoom: 1 };
 
-    var data;
-    try { data = JSON.parse(raw); } catch (_) { seed(); return; }
-    if (!data || !Array.isArray(data.elements)) { seed(); return; }
-
-    for (var i = 0; i < data.elements.length; i++) {
-      var el = data.elements[i];
-      if (!el || !el.id) continue;
-      el.x = Number.isFinite(el.x) ? el.x : 0;
-      el.y = Number.isFinite(el.y) ? el.y : 0;
-      el.w = Number.isFinite(el.w) ? el.w : (el.type === 'note' ? 280 : 360);
-      el.h = Number(el.h);
-      if (!Number.isFinite(el.h) || el.h <= 0) delete el.h;
-      el.text = typeof el.text === 'string' ? el.text : '';
-      el.title = el.title || (el.type === 'note' ? 'Observação' : 'Texto');
-      state.elements.push(el);
+    if (data && Array.isArray(data.elements)) {
+      for (var i = 0; i < data.elements.length; i++) {
+        var el = data.elements[i];
+        if (!el || !el.id) continue;
+        el.x = Number.isFinite(el.x) ? el.x : 0;
+        el.y = Number.isFinite(el.y) ? el.y : 0;
+        el.w = Number.isFinite(el.w) ? el.w : (el.type === 'note' ? 280 : 360);
+        el.h = Number(el.h);
+        if (!Number.isFinite(el.h) || el.h <= 0) delete el.h;
+        el.text = typeof el.text === 'string' ? el.text : '';
+        el.title = el.title || (el.type === 'note' ? 'Observação' : 'Texto');
+        state.elements.push(el);
+      }
+      state.connections = Array.isArray(data.connections) ? data.connections : [];
+      state.view = Object.assign({ x: 0, y: 0, zoom: 1 }, data.view || {});
     }
-    state.connections = Array.isArray(data.connections) ? data.connections : [];
-    state.view = Object.assign({ x: 0, y: 0, zoom: 1 }, data.view || {});
 
     for (var j = 0; j < state.elements.length; j++) createElementEl(state.elements[j]);
     applyView();
@@ -2870,6 +2929,211 @@
       redrawConnections();
       refreshConnList();
     });
+  }
+
+  function seed() {
+    applyMapData({
+      elements: [{
+        id: uid('el'),
+        type: 'text',
+        x: 140,
+        y: 160,
+        w: 380,
+        title: 'Gênesis 1:1',
+        text: 'No princípio, criou Deus os céus e a terra.'
+      }],
+      connections: [],
+      view: { x: 0, y: 0, zoom: 1 }
+    });
+    saveNow();
+  }
+
+  function readTabRegistry() {
+    try {
+      var raw = localStorage.getItem(TAB_INDEX_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.tabs) || !data.tabs.length) return null;
+      var list = [];
+      for (var i = 0; i < data.tabs.length && list.length < MAX_TABS; i++) {
+        var t = data.tabs[i];
+        if (!t || !t.id) continue;
+        list.push({
+          id: String(t.id),
+          name: String(t.name || ('Projeto ' + (list.length + 1))),
+          legacy: !!t.legacy
+        });
+      }
+      if (!list.length) return null;
+      var active = data.activeId;
+      if (!active || !list.some(function (t) { return t.id === active; })) active = list[0].id;
+      return { tabs: list, activeId: active };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveTabRegistry() {
+    try {
+      localStorage.setItem(TAB_INDEX_KEY, JSON.stringify({ activeId: activeTabId, tabs: tabs }));
+    } catch (e) {}
+  }
+
+  function currentTabRecord() {
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].id === activeTabId) return tabs[i];
+    }
+    return null;
+  }
+
+  function mapKeyForTab(tab) {
+    if (!tab) return TAB_PREFIX + activeTabId;
+    return tab.legacy ? STORAGE_KEY : TAB_PREFIX + tab.id;
+  }
+
+  function currentMapKey() {
+    return mapKeyForTab(currentTabRecord());
+  }
+
+  function initTabs() {
+    var reg = readTabRegistry();
+    if (!reg) {
+      var firstId = uid('tab');
+      tabs = [{ id: firstId, name: 'Projeto 1', legacy: true }];
+      activeTabId = firstId;
+      saveTabRegistry();
+    } else {
+      tabs = reg.tabs;
+      activeTabId = reg.activeId;
+    }
+  }
+
+  function nextTabName() {
+    for (var n = 1; n <= MAX_TABS; n++) {
+      var name = 'Projeto ' + n;
+      if (!tabs.some(function (t) { return t.name === name; })) return name;
+    }
+    return 'Projeto ' + (tabs.length + 1);
+  }
+
+  function renderTabs() {
+    tabList.textContent = '';
+    for (var i = 0; i < tabs.length; i++) {
+      (function (tab) {
+        var item = document.createElement('div');
+        item.className = 'tab' + (tab.id === activeTabId ? ' active' : '');
+        item.dataset.tabId = tab.id;
+
+        var name = document.createElement('span');
+        name.className = 'tab-name';
+        name.textContent = tab.name;
+        name.title = 'Duplo clique para renomear';
+        name.addEventListener('dblclick', function (e) {
+          e.stopPropagation();
+          renameTab(tab.id);
+        });
+
+        var close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'tab-close';
+        close.textContent = '✕';
+        close.title = 'Excluir aba';
+        close.addEventListener('click', function (e) {
+          e.stopPropagation();
+          closeTab(tab.id);
+        });
+
+        item.appendChild(name);
+        item.appendChild(close);
+        item.addEventListener('click', function () { activateTab(tab.id); });
+        tabList.appendChild(item);
+      })(tabs[i]);
+    }
+    tabCounter.textContent = tabs.length + '/' + MAX_TABS;
+    addTabBtn.classList.toggle('limit', tabs.length >= MAX_TABS);
+  }
+
+  function addTab() {
+    if (tabs.length >= MAX_TABS) {
+      toast('Limite de ' + MAX_TABS + ' abas atingido');
+      return;
+    }
+    syncAllTexts(true);
+    saveNow();
+    clearTimeout(saveTimer);
+    var id = uid('tab');
+    tabs.push({ id: id, name: nextTabName(), legacy: false });
+    activeTabId = id;
+    saveTabRegistry();
+    var empty = { elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } };
+    try { localStorage.setItem(TAB_PREFIX + id, JSON.stringify(empty)); } catch (e) {}
+    applyMapData(empty);
+    renderTabs();
+    toast('Nova aba criada');
+  }
+
+  function renameTab(id) {
+    var tab = null;
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].id === id) { tab = tabs[i]; break; }
+    }
+    if (!tab) return;
+    var name = window.prompt('Nome da aba', tab.name);
+    if (name == null) return;
+    name = String(name).trim().slice(0, 40);
+    if (!name) return;
+    tab.name = name;
+    saveTabRegistry();
+    renderTabs();
+  }
+
+  function closeTab(id) {
+    if (tabs.length <= 1) {
+      toast('Mantenha pelo menos uma aba');
+      return;
+    }
+    var idx = -1;
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].id === id) { idx = i; break; }
+    }
+    if (idx < 0) return;
+    var tab = tabs[idx];
+    if (!window.confirm('Excluir a aba "' + tab.name + '"? O conteúdo dela será apagado.')) return;
+
+    var wasActive = tab.id === activeTabId;
+    if (wasActive) clearTimeout(saveTimer);
+    try { localStorage.removeItem(mapKeyForTab(tab)); } catch (e) {}
+    tabs.splice(idx, 1);
+    if (wasActive) {
+      activeTabId = tabs[Math.max(0, idx - 1)].id;
+      saveTabRegistry();
+      loadActiveTab();
+    } else {
+      saveTabRegistry();
+    }
+    renderTabs();
+  }
+
+  function activateTab(id) {
+    if (!id || id === activeTabId) return;
+    if (!tabs.some(function (t) { return t.id === id; })) return;
+    syncAllTexts(true);
+    saveNow();
+    clearTimeout(saveTimer);
+    activeTabId = id;
+    saveTabRegistry();
+    loadActiveTab();
+    renderTabs();
+  }
+
+  function loadActiveTab() {
+    var raw = null;
+    try { raw = localStorage.getItem(currentMapKey()); } catch (e) {}
+    if (raw === null) { seed(); return; }
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { seed(); return; }
+    if (!data || !Array.isArray(data.elements)) { seed(); return; }
+    applyMapData(data);
   }
 
   function zoomAtPoint(clientX, clientY, deltaY) {
@@ -3152,16 +3416,11 @@
   });
 
   document.getElementById('clearAll').addEventListener('click', function () {
-    cancelPlacement();
-    endConnection();
-    closeDict();
-    hideBranchButton();
-    if (!window.confirm('Apagar todos os elementos e conexões do mapa?')) return;
-    skipUnloadSave = true;
+    if (!window.confirm('Apagar todos os elementos e conexões desta aba?')) return;
     clearTimeout(saveTimer);
-    var empty = { elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } };
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(empty)); } catch (_) {}
-    window.location.reload();
+    applyMapData({ elements: [], connections: [], view: { x: 0, y: 0, zoom: 1 } });
+    saveNow();
+    toast('Aba limpa');
   });
 
   window.addEventListener('resize', function () {
@@ -3170,23 +3429,21 @@
   });
 
   window.addEventListener('beforeunload', function () {
-    if (skipUnloadSave) return;
-    for (var i = 0; i < state.elements.length; i++) {
-      var rec = domById.get(state.elements[i].id);
-      if (rec) {
-        state.elements[i].text = rec.body.textContent;
-        state.elements[i].html = rec.body.innerHTML;
-      }
-    }
+    syncAllTexts(true);
     saveNow();
+    saveTabRegistry();
   });
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function () { redrawConnections(); });
   }
 
+  addTabBtn.addEventListener('click', addTab);
+
   applyUiPrefs(readUiPrefs());
-  load();
+  initTabs();
+  renderTabs();
+  loadActiveTab();
 })();
 </script>
 </body>
