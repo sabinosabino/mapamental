@@ -25,10 +25,10 @@
   <div id="toolbar">
     <span class="brand">Mapa Mental Bíblico</span>
     <button id="presentBtn" type="button" class="primary" title="Apresentar (P)">▶ Apresentar</button>
-    <button id="undoBtn" type="button" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+    <button id="undoBtn" type="button" title="Desfazer (Ctrl+Z)" aria-label="Desfazer" disabled>↶</button>
     <button id="redoBtn" type="button" title="Refazer (Ctrl+Shift+Z)" disabled>↷</button>
     <span class="sep"></span>
-    <button id="addText" type="button">+ Caixa de texto</button>
+    <button id="addText" type="button">+ <span class="long">Caixa de </span>texto</button>
     <button id="addNote" type="button">+ Nota</button>
     <span class="sep"></span>
     <button id="toggleBlocks" type="button" class="toggle" title="Ocultar, reexibir e ordenar blocos">Blocos</button>
@@ -48,6 +48,7 @@
     <button id="importJson" type="button" title="Importar um mapa (JSON) ou projeto (ZIP)">Importar</button>
     <span class="sep"></span>
     <button id="clearAll" type="button" class="danger">Limpar tudo</button>
+    <button id="moreBtn" type="button" aria-expanded="false" aria-label="Mais opções">☰</button>
   </div>
 
   <input id="importFile" type="file" accept="application/json,.json,application/zip,.zip" hidden>
@@ -146,14 +147,16 @@
 
   <div id="presentBar" hidden>
     <button type="button" id="presPrev" title="Anterior (←)">‹</button>
-    <span id="presentCount"></span>
+    <div class="pres-mid">
+      <span id="presentCount"></span>
+      <button type="button" id="presZoomOut" title="Diminuir zoom (−)">−</button>
+      <button type="button" id="presZoomLevel" title="Zoom 100% (0)">100%</button>
+      <button type="button" id="presZoomIn" title="Aumentar zoom (+)">+</button>
+      <button type="button" id="presFit" title="Visão geral (O)">Geral</button>
+      <button type="button" id="presBlocks" title="Ocultar/reexibir blocos (B)">Blocos</button>
+      <button type="button" id="presExit" title="Sair (Esc)">Sair</button>
+    </div>
     <button type="button" id="presNext" title="Próximo (→ ou espaço)">›</button>
-    <button type="button" id="presZoomOut" title="Diminuir zoom (−)">−</button>
-    <button type="button" id="presZoomLevel" title="Zoom 100% (0)">100%</button>
-    <button type="button" id="presZoomIn" title="Aumentar zoom (+)">+</button>
-    <button type="button" id="presFit" title="Visão geral (O)">Visão geral</button>
-    <button type="button" id="presBlocks" title="Ocultar/reexibir blocos (B)">Blocos</button>
-    <button type="button" id="presExit" title="Sair (Esc)">Sair</button>
   </div>
 
   <div id="zoomBar">

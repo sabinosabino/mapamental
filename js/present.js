@@ -46,7 +46,7 @@ function focusElements(ids, maxZoom) {
   var vh = window.innerHeight;
   var w = b.right - b.left;
   var h = b.bottom - b.top;
-  var zoom = clamp(Math.min((vw - 160) / w, (vh - 200) / h), 0.2, maxZoom || 1.5);
+  var zoom = clamp(Math.min((vw - (vw <= 700 ? 32 : 160)) / w, (vh - 200) / h), 0.2, maxZoom || 1.5);
   animateView({
     zoom: zoom,
     x: vw / 2 - (b.left + w / 2) * zoom,
@@ -128,6 +128,9 @@ function goToStep(index) {
   state.connections.forEach(function (c) {
     if (c.to.elementId === last && presentation.visible.has(c.from.elementId)) ids.push(c.from.elementId);
   });
+  // Tela pequena: se o conjunto ficaria ilegivel, mostra so o bloco novo.
+  var b = boundsOf(ids);
+  if (window.innerWidth <= 700 && b && (window.innerWidth - 32) / (b.right - b.left) < 0.7) ids = [last];
   focusElements(ids);
 }
 

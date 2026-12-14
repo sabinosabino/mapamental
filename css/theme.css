@@ -207,3 +207,54 @@ body.presenting #viewport { background-color: #fff; }
 #dictPopover .dict-results { white-space: pre-wrap; line-height: 1.55; }
 /* No celular o dicionario e o primeiro botao, sem precisar rolar a barra. */
 @media (pointer: coarse) { #formatBar [data-fmt="dict"] { order: -1; font-weight: 700; color: var(--accent); } }
+
+.pres-mid { display: flex; align-items: center; gap: 6px; }
+#moreBtn { display: none; }
+
+/* Celular: barra de cima sem rolagem lateral, com menu. */
+@media (max-width: 700px) {
+  #toolbar { flex-wrap: wrap; overflow: visible; justify-content: space-between; gap: 2px; padding: 7px 6px; max-height: calc(100% - 60px); }
+  #toolbar:not(.open) > :not(#presentBtn):not(#undoBtn):not(#redoBtn):not(#addText):not(#addNote):not(#moreBtn) { display: none; }
+  #toolbar button { min-height: 42px; padding: 7px 9px; }
+  #toolbar .long { display: none; }
+  #toolbar #moreBtn { display: block; min-width: 44px; font-size: 20px; order: 1; }
+  #toolbar.open { overflow-y: auto; box-shadow: var(--shadow); }
+  #toolbar.open > * { order: 2; }
+  #toolbar.open > .sep, #toolbar.open > .brand { display: none; }
+  #toolbar.open > #presentBtn, #toolbar.open > #undoBtn, #toolbar.open > #redoBtn,
+  #toolbar.open > #addText, #toolbar.open > #addNote, #toolbar.open > #moreBtn { order: 0; }
+  #toolbar.open > #toggleBlocks, #toolbar.open > #toggleInfo, #toolbar.open > #toggleConn,
+  #toolbar.open > #toggleLines, #toolbar.open > #importJson, #toolbar.open > #clearAll {
+    display: block; flex: 1 0 45%; background: #f4f5fa;
+  }
+  #toolbar.open > #toggleInfo.active, #toolbar.open > #toggleLines.active,
+  #toolbar.open > #toggleBlocks.active, #toolbar.open > #toggleConn.active { background: var(--accent-soft); }
+  #toolbar.open > #exportMenu { display: block; flex: 1 0 100%; }
+  #toolbar.open .menu summary { text-align: center; background: #f4f5fa; min-height: 42px; line-height: 28px; }
+  #toolbar.open .menu-items { position: static; flex-direction: row; box-shadow: none; margin-top: 4px; }
+  #toolbar.open .menu-items button { flex: 1; text-align: center; }
+  #toolbar .menu:not([open]) .menu-items { display: none; }
+}
+
+/* Apresentacao no toque: setas grandes nos cantos, o resto compacto entre elas. */
+@media (pointer: coarse), (max-width: 700px) {
+  #presentBar {
+    left: 0; right: 0; transform: none; justify-content: space-between; gap: 4px;
+    padding: 0 10px; bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    background: transparent; opacity: 1; overflow: visible; max-width: none; pointer-events: none;
+  }
+  #presentBar > * { pointer-events: auto; }
+  #presentBar #presPrev, #presentBar #presNext {
+    flex: none; width: 72px; height: 72px; padding: 0 0 6px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-size: 46px; line-height: 1;
+    box-shadow: 0 8px 22px rgba(24, 28, 60, .35);
+  }
+  .pres-mid { gap: 0; padding: 4px 6px; border-radius: 999px; background: rgba(31, 41, 55, .85); font-size: 13px; }
+  .pres-mid button { min-height: 44px; }
+  #presentBar #presZoomOut, #presentBar #presZoomLevel, #presentBar #presZoomIn { display: none; }
+  body.presenting #blocksPanel { bottom: 100px; }
+}
+@media (max-width: 380px) {
+  #presentBar #presPrev, #presentBar #presNext { width: 60px; height: 60px; }
+  .pres-mid button { padding: 5px 6px; }
+}
