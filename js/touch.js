@@ -23,13 +23,13 @@ document.addEventListener('selectionchange', function () {
 });
 
 // Barra de cima no celular: o resto das opcoes abre no botao de menu.
-var toolbar = document.getElementById('toolbar');
+var mainToolbar = document.getElementById('toolbar');
 var moreBtn = document.getElementById('moreBtn');
 function setMoreMenu(open) {
-  toolbar.classList.toggle('open', open);
+  mainToolbar.classList.toggle('open', open);
   moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-moreBtn.addEventListener('click', function () { setMoreMenu(!toolbar.classList.contains('open')); });
+moreBtn.addEventListener('click', function () { setMoreMenu(!mainToolbar.classList.contains('open')); });
 // Fecha depois de escolher uma opcao ou tocar fora. "Exportar" abre um submenu.
 document.addEventListener('click', function (e) {
   if (e.target.closest('#moreBtn') || e.target.closest('#exportMenu summary')) return;

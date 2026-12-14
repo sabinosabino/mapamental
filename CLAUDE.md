@@ -20,6 +20,7 @@ python3 -m http.server 8000
 
 ## Conventions
 
+- The CSS and JS links in `index.html` carry `?v=YYYYMMDD`; change it on every publish, or browsers mix cached files with the new page. The site is GitHub Pages served from `main`.
 - UI text, toasts and commit messages are in Portuguese (commit messages are written without accents).
 - The scripts are classic `<script>` tags sharing one global scope, not ES modules, so the app keeps working from `file://`. Shared variables are declared in `js/config.js`; `js/main.js` wires most listeners and boots, so it loads last.
 - The code is ES5-style: `'use strict'`, `var`, `function` expressions. `Promise`, `Map`/`WeakMap` and `DecompressionStream` are used where needed.
