@@ -183,7 +183,7 @@ function drawExportConnections(ctx) {
 
     ctx.save();
     ctx.strokeStyle = color;
-    ctx.lineWidth = broken ? 2.5 : 3.5;
+    ctx.lineWidth = broken ? 2.2 : 2;
     ctx.lineCap = 'round';
     if (broken) ctx.setLineDash([6, 5]);
     ctx.beginPath();

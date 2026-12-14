@@ -124,7 +124,7 @@ function redrawConnections() {
     path.setAttribute('d', d);
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke', color);
-    path.setAttribute('stroke-width', broken ? '2.5' : '3.5');
+    path.setAttribute('stroke-width', broken ? '2.2' : '2');
     path.setAttribute('stroke-linecap', 'round');
     path.setAttribute('data-visible-conn-id', c.id);
     if (faded) path.setAttribute('opacity', '0.3');
